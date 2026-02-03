@@ -1,0 +1,338 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Engelden Atlama Oyunu</title>
+<style>
+  body { margin:0; overflow:hidden; background:#a0d0ff; font-family:Arial, sans-serif; }
+  #ui { position:absolute; top:10px; left:10px; z-index:10; color:black; }
+  button { margin:2px; font-size:16px; }
+</style>
+</head>
+<body>
+
+<div id="ui">
+  <p>Karakter Seç:</p>
+  <button onclick="selectCharacter('yellow')">🟡 Sarı</button>
+  <button onclick="selectCharacter('blue')">🔵 Mavi</button>
+  <button onclick="selectCharacter('pink')">💗 Pembe</button>
+  <p>Skor: <span id="score">0</span> | Seviye: <span id="level">1</span></p>
+</div>
+
+<canvas id="game"></canvas>
+
+<script>
+const canvas = document.getElementById('game');
+const ctx = canvas.getContext('2d');
+canvas.width = window.innerWidth;
+canvas.height = window.innerHeight;
+
+let score = 0;
+let level = 1;
+let nextLevelScore = 500;
+let levelTextTimer = 0;
+
+// Parallax background
+const bgFar = new Image(); bgFar.src = "bg_far.png";
+const bgMid = new Image(); bgMid.src = "bg_mid.png";
+const bgFront = new Image(); bgFront.src = "bg_front.png";
+let bgFarX=0, bgMidX=0, bgFrontX=0;
+
+// Player sprites
+let playerImg = new Image(), jumpImg = new Image(), fallImg = new Image();
+playerImg.src = "player_yellow.png";
+jumpImg.src = "player_yellow_jump.png";
+fallImg.src = "player_yellow_fall.png";
+
+// Animasyon kontrol
+let frameX = 0, frameCount = 4, frameWidth=48, frameHeight=48, frameTimer=0;
+let jumpFrameX=0, jumpFrameCount=2;
+let fallFrameX=0, fallFrameCount=1;
+
+// Player fizik
+let player = {x:80, y:200, width:48, height:48, dy:0, gravity:0.8, jump:-14, grounded:true};
+let playerState = "run";
+
+// Engel
+let obstacles = [];
+const obstacleImg = new Image(); obstacleImg.src = "obstacle.png";
+
+// Efektler
+let dustParticles=[], airTrail=[];
+const landSound = new Audio("https://www.soundjay.com/buttons/sounds/button-3.mp3");
+
+// Karakter seçimi
+function selectCharacter(color){
+  if(color==='yellow'){
+    playerImg.src="player_yellow.png"; jumpImg.src="player_yellow_jump.png"; fallImg.src="player_yellow_fall.png";
+  } else if(color==='blue'){
+    playerImg.src="player_blue.png"; jumpImg.src="player_blue_jump.png"; fallImg.src="player_blue_fall.png";
+  } else if(color==='pink'){
+    playerImg.src="player_pink.png"; jumpImg.src="player_pink_jump.png"; fallImg.src="player_pink_fall.png";
+  }
+}
+
+// Oyun kontrolleri
+document.addEventListener('keydown', e => { if(e.code==='Space') jump(); });
+canvas.addEventListener('touchstart', jump);
+
+function jump(){
+  if(player.grounded){
+    player.dy = player.jump;
+    player.grounded = false;
+    playerState="jump";
+    jumpFrameX=0;
+  }
+}
+
+// Toz ve kıvılcım
+function createDust(x,y){
+  for(let i=0;i<8;i++){
+    dustParticles.push({x:x,y:y,dx:(Math.random()-0.5)*2,dy:Math.random()*-2,life:20});
+  }
+}
+function createSpark(x,y){
+  for(let i=0;i<5;i++){
+    dustParticles.push({
+      x:x,y:y,dx:(Math.random()-0.5)*3,dy:Math.random()*-1,life:15,
+      color:`rgb(${200+Math.random()*55},${200+Math.random()*55},0)`
+    });
+  }
+}
+function createAirTrail(x,y){ airTrail.push({x:x,y:y,alpha:0.5,life:20}); }
+
+// Engel oluştur
+function createObstacle(){ obstacles.push({x:canvas.width,y:canvas.height-150,w:50,h:50,speed:4+level}); }
+
+// Update
+function update(){
+  // Player fizik
+  player.dy += player.gravity;
+  player.y += player.dy;
+  if(player.y >= canvas.height-150){
+    if(!player.grounded){
+      createDust(player.x+player.width/2,player.y+player.height);
+      createSpark(player.x+player.width/2,player.y+player.height);
+      landSound.currentTime=0; landSound.play();
+    }
+    player.y = canvas.height-150;
+    player.dy=0;
+    player.grounded = true;
+  } else player.grounded=false;
+
+  // Karakter state
+  if(!player.grounded){ playerState = player.dy<0 ? "jump":"fall"; } else playerState="run";
+
+  // Animasyon
+  if(playerState==="run"){ frameTimer++; if(frameTimer>8){ frameX=(frameX+1)%frameCount; frameTimer=0; } }
+  if(playerState==="jump"){ jumpFrameX = Math.min(jumpFrameX+0.15,jumpFrameCount-1); }
+  if(!player.grounded) createAirTrail(player.x+player.width/2,player.y+player.height/2);
+
+  // Engel hareket
+  obstacles.forEach(o=>{ o.x -= o.speed; });
+  if(obstacles.length==0 || obstacles[obstacles.length-1].x < canvas.width-300) createObstacle();
+  obstacles = obstacles.filter(o=>o.x+o.w>0);
+
+  // Skor ve seviye
+  score++;
+  document.getElementById('score').innerText = score;
+  if(score>=nextLevelScore){ level++; nextLevelScore+=500; levelTextTimer=120; obstacles.forEach(o=>o.speed+=1); }
+  document.getElementById('level').innerText = level;
+  if(levelTextTimer>0) levelTextTimer--;
+
+  requestAnimationFrame(draw);
+}
+
+// Draw
+function draw(){
+  // Parallax
+  ctx.drawImage(bgFar,bgFarX,0,canvas.width,canvas.height);
+  ctx.drawImage(bgFar,bgFarX+canvas.width,0,canvas.width,canvas.height);
+  bgFarX-=0.5; if(bgFarX<=-canvas.width) bgFarX=0;
+
+  ctx.drawImage(bgMid,bgMidX,0,canvas.width,canvas.height);
+  ctx.drawImage(bgMid,bgMidX+canvas.width,0,canvas.width,canvas.height);
+  bgMidX-=1; if(bgMidX<=-canvas.width) bgMidX=0;
+
+  ctx.drawImage(bgFront,bgFrontX,0,canvas.width,canvas.height);
+  ctx.drawImage(bgFront,bgFrontX+canvas.width,0,canvas.width,canvas.height);
+  bgFrontX-=2; if(bgFrontX<=-canvas.width) bgFrontX=0;
+
+  // Efektler
+  dustParticles.forEach((p,i)=>{ ctx.fillStyle=p.color||`rgba(150,150,150,${p.life/20})`; ctx.fillRect(p.x,p.y,4,4); p.x+=p.dx; p.y+=p.dy; p.life--; if(p.life<=0)dustParticles.splice(i,1); });
+  airTrail.forEach((p,i)=>{ ctx.fillStyle=`rgba(200,200,255,${p.alpha})`; ctx.fillRect(p.x,p.y,8,8); p.alpha-=0.025; p.life--; if(p.life<=0)airTrail.splice(i,1); });
+
+  // Engel
+  obstacles.forEach(o=>{ ctx.drawImage(obstacleImg,o.x,o.y,o.w,o.h); });
+
+  // Player çizimi
+  if(playerState==="run"){ ctx.drawImage(playerImg,frameX*frameWidth,0,frameWidth,frameHeight,player.x,player.y,player.width,player.height); }
+  else if(playerState==="jump"){ ctx.drawImage(jumpImg,Math.floor(jumpFrameX)*frameWidth,0,frameWidth,frameHeight,player.x,player.y,player.width,player.height); }
+  else if(playerState==="fall"){
+    ctx.save();
+    ctx.translate(player.x+player.width/2,player.y+player.height/2);
+    ctx.rotate(0.3);
+    ctx.drawImage(fallImg,0,0,frameWidth,frameHeight,-player.width/2,-player.height/2,player.width,player.height);
+    ctx.restore();
+  }
+
+  // Seviye yazısı
+  if(levelTextTimer>0){ ctx.fillStyle="black"; ctx.font="28px Arial"; ctx.fillText("Seviye "+level,canvas.width/2-70,80); }
+
+  update();
+}
+
+draw();
+</script>
+
+</body>
+</html>
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+<meta charset="UTF-8">
+<title>Engelden Atlama Oyunu</title>
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+
+<style>
+  body {
+    margin: 0;
+    background: #87CEEB;
+    display: flex;
+    justify-content: center;
+    align-items: center;
+    height: 100vh;
+  }
+
+  canvas {
+    background: linear-gradient(#87CEEB, #fff);
+    border: 3px solid #333;
+    max-width: 100%;
+    height: auto;
+  }
+</style>
+</head>
+<body>
+
+<canvas id="game" width="700" height="300"></canvas>
+
+<script>
+const canvas = document.getElementById("game");
+const ctx = canvas.getContext("2d");
+
+let score = 0;
+let gameOver = false;
+
+// Oyuncu
+let player = {
+  x: 80,
+  y: 200,
+  r: 18,
+  dy: 0,
+  gravity: 0.8,
+  jump: -14,
+  grounded: true
+};
+
+// Engel
+let obstacle = {
+  x: 700,
+  y: 210,
+  width: 30,
+  height: 40,
+  speed: 5
+};
+
+// Zıplama (klavye + dokunma)
+function jump() {
+  if (player.grounded && !gameOver) {
+    player.dy = player.jump;
+    player.grounded = false;
+  }
+}
+
+document.addEventListener("keydown", e => {
+  if (e.code === "Space") jump();
+});
+
+canvas.addEventListener("touchstart", jump);
+
+// Güncelleme
+function update() {
+  if (gameOver) return;
+
+  // Skor
+  score++;
+
+  // Oyuncu fiziği
+  player.dy += player.gravity;
+  player.y += player.dy;
+
+  if (player.y >= 200) {
+    player.y = 200;
+    player.dy = 0;
+    player.grounded = true;
+  }
+
+  // Engel
+  obstacle.x -= obstacle.speed;
+  if (obstacle.x < -obstacle.width) {
+    obstacle.x = canvas.width;
+  }
+
+  // Çarpışma
+  if (
+    player.x + player.r > obstacle.x &&
+    player.x - player.r < obstacle.x + obstacle.width &&
+    player.y + player.r > obstacle.y
+  ) {
+    gameOver = true;
+  }
+}
+
+// Çizim
+function draw() {
+  ctx.clearRect(0, 0, canvas.width, canvas.height);
+
+  // Zemin
+  ctx.fillStyle = "#228B22";
+  ctx.fillRect(0, 240, canvas.width, 60);
+
+  // Oyuncu
+  ctx.beginPath();
+  ctx.arc(player.x, player.y, player.r, 0, Math.PI * 2);
+  ctx.fillStyle = "#FFD700";
+  ctx.fill();
+
+  // Engel
+  ctx.fillStyle = "#8B0000";
+  ctx.fillRect(obstacle.x, obstacle.y, obstacle.width, obstacle.height);
+
+  // Skor
+  ctx.fillStyle = "#000";
+  ctx.font = "20px Arial";
+  ctx.fillText("Skor: " + score, 20, 30);
+
+  // Game Over
+  if (gameOver) {
+    ctx.fillStyle = "black";
+    ctx.font = "30px Arial";
+    ctx.fillText("Oyun Bitti", canvas.width / 2 - 80, canvas.height / 2);
+    ctx.font = "16px Arial";
+    ctx.fillText("Yenilemek için sayfayı yenile", canvas.width / 2 - 120, canvas.height / 2 + 30);
+  }
+}
+
+// Oyun Döngüsü
+function loop() {
+  update();
+  draw();
+  requestAnimationFrame(loop);
+}
+
+loop();
+</script>
+
+</body>
+</html>
